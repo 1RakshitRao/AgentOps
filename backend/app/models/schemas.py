@@ -129,6 +129,7 @@ class TaskStatusResponse(BaseModel):
     domain: Optional[Domain] = None
     priority: Optional[Priority] = None
     model_tier: Optional[ModelTier] = None
+    confidence: Optional[float] = None
     action_output: Optional[str] = None
     mcp_actions_taken: list[str] = Field(default_factory=list)
     total_cost_usd: float = 0.0

@@ -8,11 +8,12 @@ Endpoints:
     GET /metrics/cost/breakdown       → cost by tier + savings vs Opus
     GET /metrics/routing/distribution → tier distribution percentages
     GET /metrics/tasks/pending-hitl   → human review queue
+    GET /metrics/tasks/recent         → newest tasks for live feed
     GET /metrics/org/{org_id}         → per-tenant breakdown
     GET /metrics/cache                → query cache performance
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from collections import defaultdict
 
 from app.services.task_store import task_store
@@ -216,6 +217,49 @@ async def get_pending_hitl():
                 "raw_content":  t.raw_content[:300],
             }
             for t in pending
+        ],
+    }
+
+
+# ── Recent Tasks ──────────────────────────────────────────────────────────────
+
+@router.get("/tasks/recent")
+async def get_recent_tasks(limit: int = Query(default=12, ge=1, le=100)):
+    """
+    Newest tasks for the live feed on the operations dashboard.
+    """
+    all_tasks = task_store.all()
+    sorted_tasks = sorted(
+        all_tasks,
+        key=lambda t: t.created_at,
+        reverse=True,
+    )[:limit]
+
+    return {
+        "count": len(sorted_tasks),
+        "tasks": [
+            {
+                "task_id":       t.task_id,
+                "org_id":        t.org_id,
+                "source":        t.source,
+                "status":        t.status.value,
+                "domain":        t.classification.domain.value
+                                 if t.classification else "unknown",
+                "priority":      t.classification.priority.value
+                                 if t.classification else "unknown",
+                "model_tier":    t.classification.model_tier.value
+                                 if t.classification else None,
+                "confidence":    t.classification.confidence
+                                 if t.classification else 0.0,
+                "total_cost_usd": t.total_cost_usd,
+                "total_tokens":  t.total_tokens,
+                "action_output": t.action_output,
+                "created_at":    t.created_at.isoformat(),
+                "completed_at":  t.completed_at.isoformat()
+                                 if t.completed_at else None,
+                "raw_content":   t.raw_content[:300],
+            }
+            for t in sorted_tasks
         ],
     }
 

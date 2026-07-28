@@ -39,6 +39,7 @@ function HealthRow({
 export function PipelineHealth({ metrics }: { metrics: Metrics }) {
   // normalize latency to a 0-1 scale where lower is "fuller/healthier"
   const latencyHealth = Math.max(0, 1 - metrics.avgLatencyMs / 4000)
+  const cacheHitRate = metrics.cacheHitRate ?? 0
 
   return (
     <div className="space-y-4">
@@ -59,15 +60,19 @@ export function PipelineHealth({ metrics }: { metrics: Metrics }) {
       <HealthRow
         icon={Gauge}
         label="Avg latency"
-        value={formatLatency(metrics.avgLatencyMs)}
-        ratio={latencyHealth}
+        value={
+          metrics.avgLatencyMs > 0
+            ? formatLatency(metrics.avgLatencyMs)
+            : '—'
+        }
+        ratio={metrics.avgLatencyMs > 0 ? latencyHealth : 0}
         tone="var(--chart-1)"
       />
       <HealthRow
         icon={Cpu}
-        label="Enrichment throughput"
-        value={`${Math.round(metrics.totalTasks / 24)}/hr`}
-        ratio={0.78}
+        label="Cache hit rate"
+        value={formatPercent(cacheHitRate)}
+        ratio={cacheHitRate}
         tone="var(--chart-2)"
       />
     </div>

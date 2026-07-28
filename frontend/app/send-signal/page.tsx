@@ -32,20 +32,28 @@ import {
 } from '@/components/badges'
 import { cn } from '@/lib/utils'
 
-const SOURCES = Object.keys(SOURCE_LABELS) as SignalSource[]
-const DOMAINS = Object.keys(DOMAIN_LABELS) as Domain[]
+const SOURCES: SignalSource[] = [
+  'pagerduty',
+  'datadog',
+  'slack',
+  'jira',
+  'salesforce',
+]
+const DOMAINS = (Object.keys(DOMAIN_LABELS) as Domain[]).filter(
+  (d) => d !== 'unknown',
+)
 const PRIORITIES = Object.keys(PRIORITY_LABELS) as Priority[]
 
 const SAMPLE: SignalPayload = {
   source: 'pagerduty',
-  domain: 'incident',
-  priority: 'p1',
+  domain: 'incident_management',
+  priority: 'critical',
   title: 'Checkout service returning elevated 5xx errors',
   body: 'Error rate on checkout-api jumped from 0.2% to 7.4% in the last 5 minutes. Multiple customers reporting failed payments. Suspect the recent deploy to us-east-1.',
 }
 
 const STAGES: { key: TaskStatus; label: string }[] = [
-  { key: 'queued', label: 'Queued' },
+  { key: 'pending', label: 'Pending' },
   { key: 'processing', label: 'Processing' },
   { key: 'completed', label: 'Resolved' },
 ]
@@ -73,7 +81,7 @@ export default function SendSignalPage() {
       setTask(t)
       if (
         t.status === 'completed' ||
-        t.status === 'awaiting_review' ||
+        t.status === 'awaiting_human_review' ||
         t.status === 'failed'
       ) {
         setPhase('done')
@@ -101,8 +109,12 @@ export default function SendSignalPage() {
         setTaskId(res.taskId)
         setPhase('polling')
         poll(res.taskId)
-      } catch {
-        setError('Failed to submit signal. Check the intake endpoint.')
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Failed to submit signal. Check the intake endpoint.',
+        )
         setPhase('error')
       }
     },
@@ -115,11 +127,11 @@ export default function SendSignalPage() {
   ) => setForm((f) => ({ ...f, [key]: value }))
 
   const busy = phase === 'submitting' || phase === 'polling'
-  const currentStage: TaskStatus = task?.status ?? 'queued'
+  const currentStage: TaskStatus = task?.status ?? 'pending'
   const stageIndex =
     currentStage === 'processing'
       ? 1
-      : currentStage === 'queued'
+      : currentStage === 'pending'
         ? 0
         : 2
 
@@ -176,7 +188,7 @@ export default function SendSignalPage() {
                     onChange={(v) => update('priority', v as Priority)}
                     options={PRIORITIES.map((p) => ({
                       value: p,
-                      label: p.toUpperCase(),
+                      label: PRIORITY_LABELS[p],
                     }))}
                   />
                 </Field>
@@ -371,7 +383,8 @@ function ProcessingState() {
 }
 
 function ResultDetails({ task }: { task: Task }) {
-  const isReview = task.status === 'awaiting_review'
+  const isReview = task.status === 'awaiting_human_review'
+  const isFailed = task.status === 'failed'
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -386,7 +399,7 @@ function ResultDetails({ task }: { task: Task }) {
         </Metric>
         <Metric label="Latency">
           <span className="font-mono text-sm tabular-nums">
-            {formatLatency(task.latencyMs)}
+            {task.latencyMs > 0 ? formatLatency(task.latencyMs) : '—'}
           </span>
         </Metric>
       </div>
@@ -394,14 +407,18 @@ function ResultDetails({ task }: { task: Task }) {
       <div
         className={cn(
           'rounded-lg border px-4 py-3 text-sm',
-          isReview
-            ? 'border-warning/30 bg-warning/10 text-warning-foreground'
-            : 'border-success/30 bg-success/10 text-success',
+          isFailed
+            ? 'border-destructive/30 bg-destructive/10 text-destructive'
+            : isReview
+              ? 'border-warning/30 bg-warning/10 text-warning-foreground'
+              : 'border-success/30 bg-success/10 text-success',
         )}
       >
-        {isReview
-          ? 'Confidence fell below the auto-approval threshold — routed to the HITL queue for human review.'
-          : 'Confidence cleared the gate — the generated action was auto-approved and dispatched.'}
+        {isFailed
+          ? task.error || 'Pipeline failed while processing this signal.'
+          : isReview
+            ? 'Confidence fell below the auto-approval threshold — routed to the HITL queue for human review.'
+            : 'Confidence cleared the gate — the generated action was auto-approved.'}
       </div>
 
       <div>
@@ -409,19 +426,21 @@ function ResultDetails({ task }: { task: Task }) {
           Generated output
         </p>
         <pre className="overflow-auto rounded-lg border border-border bg-muted/50 p-3 font-mono text-[11px] leading-relaxed">
-          {JSON.stringify(
-            {
-              task_id: task.id,
-              domain: task.domain,
-              priority: task.priority.toUpperCase(),
-              model_tier: task.modelTier,
-              confidence: Number(task.confidence.toFixed(2)),
-              status: task.status,
-              summary: task.summary,
-            },
-            null,
-            2,
-          )}
+          {task.actionOutput?.trim()
+            ? task.actionOutput
+            : JSON.stringify(
+                {
+                  task_id: task.id,
+                  domain: task.domain,
+                  priority: task.priority,
+                  model_tier: task.modelTier,
+                  confidence: Number(task.confidence.toFixed(2)),
+                  status: task.status,
+                  summary: task.summary,
+                },
+                null,
+                2,
+              )}
         </pre>
       </div>
     </div>

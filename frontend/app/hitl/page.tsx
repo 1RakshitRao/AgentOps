@@ -10,13 +10,17 @@ import { ReviewCard } from '@/components/review-card'
 export default function HitlPage() {
   const [tasks, setTasks] = useState<HitlTask[] | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [reviewed, setReviewed] = useState({ approved: 0, rejected: 0 })
 
   const load = useCallback(async () => {
     setLoading(true)
+    setError(null)
     try {
       const data = await fetchHitlTasks()
       setTasks(data)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load HITL queue')
     } finally {
       setLoading(false)
     }
@@ -28,12 +32,18 @@ export default function HitlPage() {
 
   const handleDecision = useCallback(
     async (id: string, decision: 'approve' | 'reject') => {
-      await reviewTask(id, decision)
-      setTasks((prev) => (prev ? prev.filter((t) => t.id !== id) : prev))
-      setReviewed((r) => ({
-        approved: r.approved + (decision === 'approve' ? 1 : 0),
-        rejected: r.rejected + (decision === 'reject' ? 1 : 0),
-      }))
+      try {
+        await reviewTask(id, decision)
+        setTasks((prev) => (prev ? prev.filter((t) => t.id !== id) : prev))
+        setReviewed((r) => ({
+          approved: r.approved + (decision === 'approve' ? 1 : 0),
+          rejected: r.rejected + (decision === 'reject' ? 1 : 0),
+        }))
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Failed to submit review',
+        )
+      }
     },
     [],
   )
@@ -69,6 +79,12 @@ export default function HitlPage() {
           Refresh
         </button>
       </PageHeader>
+
+      {error ? (
+        <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      ) : null}
 
       {loading && !tasks ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

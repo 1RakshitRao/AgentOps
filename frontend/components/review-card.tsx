@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { AlertTriangle, Check, Loader2, X } from 'lucide-react'
-import { DOMAIN_LABELS, SOURCE_LABELS } from '@/lib/mock-data'
+import { DOMAIN_LABELS, sourceLabel } from '@/lib/mock-data'
 import { timeAgo } from '@/lib/format'
 import type { HitlTask } from '@/lib/types'
 import { Card } from '@/components/ui/card'
@@ -40,7 +40,7 @@ export function ReviewCard({ task, onDecision }: ReviewCardProps) {
               {task.id}
             </span>
             <span className="text-xs text-muted-foreground">
-              {SOURCE_LABELS[task.source]} · {timeAgo(task.createdAt)}
+              {sourceLabel(task.source)} · {timeAgo(task.createdAt)}
             </span>
           </div>
           <p className="mt-1.5 text-sm font-medium text-foreground text-pretty">

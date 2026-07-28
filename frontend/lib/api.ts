@@ -4,6 +4,12 @@ import {
   generateTasks,
   TIER_COST,
 } from './mock-data'
+import {
+  mapBackendTask,
+  mapHitlTask,
+  mapIntakeResponse,
+  mapMetricsBundle,
+} from './mappers'
 import type {
   HitlTask,
   IntakeResponse,
@@ -17,20 +23,23 @@ import type {
 // ---------------------------------------------------------------------------
 // Configuration — update endpoints in ONE place.
 // Set NEXT_PUBLIC_API_BASE_URL to point at the real AgentOps backend.
-// When unset (or a request fails) the layer transparently falls back to mock
-// data so the product is always demoable.
+// Mock fallback runs ONLY when the base URL is unset.
+// When the base URL is set, request failures throw so wiring issues are visible.
 // ---------------------------------------------------------------------------
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, '') ?? ''
 
 export const ENDPOINTS = {
-  metrics: () => `/metrics`,
-  recentTasks: () => `/tasks/recent`,
-  hitlTasks: () => `/tasks/hitl`,
+  summary: () => `/metrics/summary`,
+  costBreakdown: () => `/metrics/cost/breakdown`,
+  routing: () => `/metrics/routing/distribution`,
+  domains: () => `/metrics/domains`,
+  recentTasks: () => `/metrics/tasks/recent`,
+  hitlTasks: () => `/metrics/tasks/pending-hitl`,
   intake: () => `/intake/`,
-  task: (id: string) => `/tasks/${id}`,
-  review: (id: string) => `/tasks/${id}/review`,
+  task: (id: string) => `/intake/task/${id}`,
+  review: (id: string) => `/intake/task/${id}/review`,
 } as const
 
 /** Whether a live backend is configured. */
@@ -46,84 +55,127 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
     cache: 'no-store',
   })
-  if (!res.ok) throw new Error(`Request failed: ${res.status}`)
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '')
+    throw new Error(
+      `Request failed: ${res.status}${detail ? ` — ${detail}` : ''}`,
+    )
+  }
   return (await res.json()) as T
 }
 
 // ---------------------------------------------------------------------------
-// Read endpoints (with mock fallback)
+// Read endpoints
 // ---------------------------------------------------------------------------
 
 export async function fetchMetrics(): Promise<Metrics> {
-  try {
-    return await request<Metrics>(ENDPOINTS.metrics())
-  } catch {
+  if (!API_BASE) {
     return computeMetrics(generateTasks(240, dayseed()))
   }
+
+  const [summary, routing, domains, cost] = await Promise.all([
+    request<Record<string, unknown>>(ENDPOINTS.summary()),
+    request<Record<string, unknown>>(ENDPOINTS.routing()),
+    request<Record<string, unknown>>(ENDPOINTS.domains()),
+    request<Record<string, unknown>>(ENDPOINTS.costBreakdown()),
+  ])
+
+  return mapMetricsBundle({
+    summary: summary as never,
+    routing: routing as never,
+    domains: domains as never,
+    cost: cost as never,
+  })
 }
 
 export async function fetchRecentTasks(limit = 12): Promise<Task[]> {
-  try {
-    return await request<Task[]>(`${ENDPOINTS.recentTasks()}?limit=${limit}`)
-  } catch {
+  if (!API_BASE) {
     return generateTasks(limit, jitterSeed()).sort(
       (a, b) => +new Date(b.createdAt) - +new Date(a.createdAt),
     )
   }
+
+  const data = await request<{ tasks?: Record<string, unknown>[] }>(
+    `${ENDPOINTS.recentTasks()}?limit=${limit}`,
+  )
+  return (data.tasks ?? []).map(mapBackendTask)
 }
 
 export async function fetchHitlTasks(): Promise<HitlTask[]> {
-  try {
-    return await request<HitlTask[]>(ENDPOINTS.hitlTasks())
-  } catch {
+  if (!API_BASE) {
     return generateHitlTasks(dayseed())
   }
+
+  const data = await request<{ tasks?: Record<string, unknown>[] }>(
+    ENDPOINTS.hitlTasks(),
+  )
+  return (data.tasks ?? []).map(mapHitlTask)
 }
 
 export async function reviewTask(
   id: string,
   decision: 'approve' | 'reject',
 ): Promise<{ ok: boolean }> {
-  try {
-    return await request<{ ok: boolean }>(ENDPOINTS.review(id), {
-      method: 'POST',
-      body: JSON.stringify({ decision }),
-    })
-  } catch {
-    // Optimistically succeed in mock mode.
+  if (!API_BASE) {
     await delay(450)
     return { ok: true }
   }
+
+  await request(ENDPOINTS.review(id), {
+    method: 'POST',
+    body: JSON.stringify({
+      task_id: id,
+      reviewer_id: 'ui-reviewer',
+      approved: decision === 'approve',
+      notes: decision === 'approve' ? 'Approved from UI' : 'Rejected from UI',
+    }),
+  })
+  return { ok: true }
 }
 
 // ---------------------------------------------------------------------------
-// Intake + polling (with simulated pipeline fallback)
+// Intake + polling
 // ---------------------------------------------------------------------------
 
 export async function submitSignal(
   payload: SignalPayload,
 ): Promise<IntakeResponse> {
-  try {
-    return await request<IntakeResponse>(ENDPOINTS.intake(), {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    })
-  } catch {
+  if (!API_BASE) {
     return simulateIntake(payload)
   }
+
+  const raw_content = [payload.title, payload.body]
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join('\n\n')
+
+  const data = await request<Record<string, unknown>>(ENDPOINTS.intake(), {
+    method: 'POST',
+    body: JSON.stringify({
+      source: payload.source,
+      org_id: 'demo-org',
+      raw_content,
+      metadata: {
+        ui_domain_hint: payload.domain,
+        ui_priority_hint: payload.priority,
+        title: payload.title,
+      },
+    }),
+  })
+  return mapIntakeResponse(data)
 }
 
 export async function fetchTask(id: string): Promise<Task> {
-  try {
-    return await request<Task>(ENDPOINTS.task(id))
-  } catch {
+  if (!API_BASE) {
     return simulateTaskProgress(id)
   }
+
+  const data = await request<Record<string, unknown>>(ENDPOINTS.task(id))
+  return mapBackendTask(data)
 }
 
 // ---------------------------------------------------------------------------
-// Simulated pipeline — models the backend's stages over ~6s so the demo tool
-// shows a realistic queued -> processing -> completed/awaiting_review flow.
+// Simulated pipeline — used only when NEXT_PUBLIC_API_BASE_URL is unset
 // ---------------------------------------------------------------------------
 
 interface SimRecord {
@@ -140,14 +192,13 @@ const sim = new Map<string, SimRecord>()
 function simulateIntake(payload: SignalPayload): IntakeResponse {
   const id = `TSK-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
   const tier: ModelTier =
-    payload.priority === 'p1'
+    payload.priority === 'critical'
       ? 'opus'
-      : payload.priority === 'p2'
+      : payload.priority === 'high'
         ? 'sonnet'
         : 'haiku'
   const confidence =
     tier === 'opus' ? 0.94 : tier === 'sonnet' ? 0.88 : 0.8
-  // occasionally send low-confidence items to review
   const rolledConfidence =
     Math.random() > 0.75 ? Math.min(confidence, 0.68) : confidence
   sim.set(id, {
@@ -156,9 +207,10 @@ function simulateIntake(payload: SignalPayload): IntakeResponse {
     tier,
     confidence: rolledConfidence,
     latencyMs: tier === 'opus' ? 2800 : tier === 'sonnet' ? 1500 : 700,
-    final: rolledConfidence < 0.72 ? 'awaiting_review' : 'completed',
+    final:
+      rolledConfidence < 0.72 ? 'awaiting_human_review' : 'completed',
   })
-  return { taskId: id, status: 'queued' }
+  return { taskId: id, status: 'pending' }
 }
 
 function simulateTaskProgress(id: string): Task {
@@ -168,22 +220,29 @@ function simulateTaskProgress(id: string): Task {
   const tier = rec?.tier ?? 'sonnet'
   const confidence = rec?.confidence ?? 0.88
 
-  let status: TaskStatus = 'queued'
+  let status: TaskStatus = 'pending'
   if (elapsed > 4200) status = rec?.final ?? 'completed'
   else if (elapsed > 1400) status = 'processing'
 
   return {
     id,
     source: rec?.payload.source ?? 'slack',
-    domain: rec?.payload.domain ?? 'support',
-    priority: rec?.payload.priority ?? 'p3',
+    domain: rec?.payload.domain ?? 'customer_support',
+    priority: rec?.payload.priority ?? 'medium',
     status,
     modelTier: tier,
-    confidence: status === 'completed' || status === 'awaiting_review' ? confidence : 0,
-    latencyMs: status === 'queued' ? 0 : rec?.latencyMs ?? 1500,
+    confidence:
+      status === 'completed' || status === 'awaiting_human_review'
+        ? confidence
+        : 0,
+    latencyMs: status === 'pending' ? 0 : (rec?.latencyMs ?? 1500),
     costUsd: TIER_COST[tier],
     summary: rec?.payload.title ?? 'Incoming signal',
     createdAt: new Date(rec?.submittedAt ?? now).toISOString(),
+    actionOutput:
+      status === 'completed' || status === 'awaiting_human_review'
+        ? `Simulated action for: ${rec?.payload.title ?? id}`
+        : null,
   }
 }
 
@@ -195,12 +254,10 @@ function delay(ms: number) {
   return new Promise((r) => setTimeout(r, ms))
 }
 
-// stable per-day seed so aggregate metrics stay consistent across refreshes
 function dayseed() {
   return Math.floor(Date.now() / (1000 * 60 * 60 * 24))
 }
 
-// changes each minute so the "live feed" gently rotates
 function jitterSeed() {
   return Math.floor(Date.now() / (1000 * 30))
 }

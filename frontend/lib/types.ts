@@ -1,22 +1,26 @@
-// Shared domain types for the AgentOps platform.
+// Shared domain types aligned with the AgentOps FastAPI backend.
 
 export type ModelTier = 'haiku' | 'sonnet' | 'opus'
 
 export type TaskStatus =
-  | 'queued'
+  | 'pending'
   | 'processing'
+  | 'awaiting_human_review'
   | 'completed'
-  | 'awaiting_review'
   | 'failed'
 
-export type Priority = 'p1' | 'p2' | 'p3' | 'p4'
+export type Priority = 'critical' | 'high' | 'medium' | 'low'
 
 export type Domain =
-  | 'incident'
-  | 'observability'
-  | 'support'
-  | 'engineering'
-  | 'sales'
+  | 'incident_management'
+  | 'knowledge_qa'
+  | 'sales_intelligence'
+  | 'rfp_response'
+  | 'compliance_monitoring'
+  | 'customer_support'
+  | 'hr_policy'
+  | 'vendor_risk'
+  | 'unknown'
 
 export type SignalSource =
   | 'pagerduty'
@@ -24,22 +28,28 @@ export type SignalSource =
   | 'slack'
   | 'jira'
   | 'salesforce'
+  | 'api'
+  | 'email'
+  | 'webhook'
 
 export interface Task {
   id: string
-  source: SignalSource
+  source: SignalSource | string
   domain: Domain
   priority: Priority
   status: TaskStatus
   modelTier: ModelTier
   /** 0 - 1 model confidence for the generated action */
   confidence: number
-  /** end-to-end latency in milliseconds */
+  /** end-to-end latency in milliseconds when known */
   latencyMs: number
   /** estimated cost of this task in USD */
   costUsd: number
   summary: string
   createdAt: string // ISO timestamp
+  actionOutput?: string | null
+  totalTokens?: number
+  error?: string | null
 }
 
 export interface HitlTask extends Task {
@@ -75,6 +85,8 @@ export interface Metrics {
   avgLatencyMs: number
   /** share of tasks auto-resolved without human review, 0-1 */
   autoResolveRate: number
+  /** query cache hit rate 0-1 when available */
+  cacheHitRate: number
   routing: RoutingDatum[]
   domains: DomainDatum[]
 }
@@ -90,4 +102,5 @@ export interface SignalPayload {
 export interface IntakeResponse {
   taskId: string
   status: TaskStatus
+  message?: string
 }

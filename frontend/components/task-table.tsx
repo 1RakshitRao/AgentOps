@@ -1,6 +1,6 @@
 'use client'
 
-import { DOMAIN_LABELS, SOURCE_LABELS } from '@/lib/mock-data'
+import { DOMAIN_LABELS, sourceLabel } from '@/lib/mock-data'
 import { formatLatency, timeAgo } from '@/lib/format'
 import type { Task } from '@/lib/types'
 import {
@@ -43,7 +43,7 @@ export function TaskTable({ tasks }: { tasks: Task[] }) {
                 <div className="flex flex-col">
                   <span className="text-sm">{DOMAIN_LABELS[t.domain]}</span>
                   <span className="text-[11px] text-muted-foreground">
-                    {SOURCE_LABELS[t.source]} · {timeAgo(t.createdAt)}
+                    {sourceLabel(t.source)} · {timeAgo(t.createdAt)}
                   </span>
                 </div>
               </td>

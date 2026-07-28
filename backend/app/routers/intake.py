@@ -307,6 +307,7 @@ async def get_task_status(task_id: str):
         domain=task.classification.domain if task.classification else None,
         priority=task.classification.priority if task.classification else None,
         model_tier=task.classification.model_tier if task.classification else None,
+        confidence=task.classification.confidence if task.classification else None,
         action_output=task.action_output,
         mcp_actions_taken=task.mcp_actions_taken,
         total_cost_usd=task.total_cost_usd,

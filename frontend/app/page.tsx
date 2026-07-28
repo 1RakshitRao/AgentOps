@@ -33,7 +33,7 @@ const loadDashboard = () =>
 
 export default function DashboardPage() {
   const loader = useCallback(loadDashboard, [])
-  const { data, ready, loading, refresh } = usePolling<{
+  const { data, ready, loading, refresh, error } = usePolling<{
     metrics: Metrics
     tasks: Task[]
   }>(loader, 8000)
@@ -65,6 +65,12 @@ export default function DashboardPage() {
           Refresh
         </button>
       </PageHeader>
+
+      {error ? (
+        <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          Failed to load live metrics: {error.message}
+        </div>
+      ) : null}
 
       {/* Top stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

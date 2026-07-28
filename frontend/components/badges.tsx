@@ -28,8 +28,8 @@ const STATUS_META: Record<
   TaskStatus,
   { label: string; className: string; dot: string }
 > = {
-  queued: {
-    label: 'Queued',
+  pending: {
+    label: 'Pending',
     className: 'border-border bg-muted text-muted-foreground',
     dot: 'bg-muted-foreground',
   },
@@ -43,7 +43,7 @@ const STATUS_META: Record<
     className: 'border-success/25 bg-success/10 text-success',
     dot: 'bg-success',
   },
-  awaiting_review: {
+  awaiting_human_review: {
     label: 'Awaiting review',
     className: 'border-warning/30 bg-warning/15 text-warning-foreground',
     dot: 'bg-warning',
@@ -65,10 +65,10 @@ export function StatusBadge({ status }: { status: TaskStatus }) {
 }
 
 const PRIORITY_META: Record<Priority, string> = {
-  p1: 'border-destructive/30 bg-destructive/10 text-destructive',
-  p2: 'border-warning/30 bg-warning/15 text-warning-foreground',
-  p3: 'border-primary/20 bg-primary/10 text-primary',
-  p4: 'border-border bg-muted text-muted-foreground',
+  critical: 'border-destructive/30 bg-destructive/10 text-destructive',
+  high: 'border-warning/30 bg-warning/15 text-warning-foreground',
+  medium: 'border-primary/20 bg-primary/10 text-primary',
+  low: 'border-border bg-muted text-muted-foreground',
 }
 
 export function PriorityBadge({ priority }: { priority: Priority }) {
